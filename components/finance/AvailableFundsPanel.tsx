@@ -26,7 +26,7 @@ const inputClass = 'w-full rounded-lg border border-white/10 bg-[#1C1A1A] px-3 p
 
 const limitationLabels: Record<string, string> = {
   pending_expenses: 'Gastos sin tratamiento de liquidez',
-  refunded_pos_sales: 'Ventas POS devueltas sin salida de reembolso registrada',
+  refunded_pos_sales: 'Devoluciones POS aún pendientes de fecha o conciliación con el corte',
   order_sales: 'Cobros de pedidos con método de pago aún no conciliable',
   delivery_sales: 'Delivery sin liquidación real registrada',
   unsupported_pos_payments: 'Cobros POS con método no soportado',
@@ -242,9 +242,16 @@ export const AvailableFundsPanel = ({ monthStartISO }: Props) => {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 text-sm">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
                 <Metric label="Saldo inicial" value={snapshot.opening_balance.amount_mxn} />
-                <Metric label="+ Cobros POS" value={snapshot.inflows.pos_collections_mxn} positive />
+                <Metric label="+ Cobros POS brutos" value={snapshot.inflows.pos_collections_mxn} positive />
+                <Metric
+                  label="− Devoluciones POS aplicadas"
+                  value={snapshot.outflows.pos_refunds_mxn}
+                  negative
+                  detail={`${snapshot.informational.pos_refunds_applied_count || 0} devolución(es) vinculada(s) por venta`}
+                />
+                <Metric label="= Cobros POS netos" value={snapshot.inflows.pos_net_collections_mxn} />
                 <Metric label="+ Cobranza B2B" value={snapshot.inflows.b2b_collections_mxn} positive />
                 <Metric
                   label="+ Cobros de pedidos"
@@ -261,6 +268,8 @@ export const AvailableFundsPanel = ({ monthStartISO }: Props) => {
                   <span>{money(snapshot.opening_balance.amount_mxn)}</span>
                   <span className="text-green-300">+</span>
                   <span>{money(snapshot.inflows.pos_collections_mxn)}</span>
+                  <span className="text-red-300">−</span>
+                  <span>{money(snapshot.outflows.pos_refunds_mxn)}</span>
                   <span className="text-green-300">+</span>
                   <span>{money(snapshot.inflows.b2b_collections_mxn)}</span>
                   <span className="text-green-300">+</span>
@@ -272,9 +281,22 @@ export const AvailableFundsPanel = ({ monthStartISO }: Props) => {
                   <span className="text-cyan-300">=</span>
                   <span className={Number(snapshot.known_available_mxn) < 0 ? 'text-red-300' : 'text-cyan-200'}>{money(snapshot.known_available_mxn)}</span>
                 </p>
-                <p className="mt-1 text-xs text-cc-text-muted">Saldo inicial + cobros POS + cobranza B2B + cobros de pedidos − gastos pagados − pagos de tarjeta.</p>
+                <p className="mt-1 text-xs text-cc-text-muted">Saldo inicial + cobros POS brutos − devoluciones POS aplicadas + cobranza B2B + cobros de pedidos − gastos pagados − pagos de tarjeta.</p>
                 <p className="mt-2 text-xs text-cc-text-muted">El saldo inicial sólo pertenece a este flujo: no se vuelve a sumar como venta del mes.</p>
               </div>
+              {Number(snapshot.informational.pos_refunds_applied_count || 0) > 0 && (
+                <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-3 text-xs text-emerald-100">
+                  <p className="font-semibold">
+                    {snapshot.informational.pos_refunds_applied_count} devoluciones POS ya se consideraron en el saldo ({money(-snapshot.outflows.pos_refunds_mxn)}).
+                  </p>
+                  {snapshot.informational.pos_refunds_by_branch?.length > 0 && (
+                    <p className="mt-1 text-emerald-100/80">
+                      {snapshot.informational.pos_refunds_by_branch.map(branch => `${branch.branch_name}: ${money(branch.amount_mxn)}`).join(' · ')}
+                    </p>
+                  )}
+                  <p className="mt-1 text-emerald-100/70">Cada devolución se vincula con su venta y se aplica una sola vez; este cálculo no crea retiros de efectivo.</p>
+                </div>
+              )}
               <div className="flex flex-wrap items-end justify-between gap-3 border-t border-cyan-500/20 pt-4">
                 <div>
                   <p className="text-xs text-cc-text-muted">Día del saldo inicial: {snapshot.opening_balance.cutoff_business_date}</p>

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import {
   buildAvailableFundsStatus,
   calculateKnownAvailableFunds,
+  calculatePosNetCollections,
   getExpenseLiquidityTreatment,
   getLegacyPaymentMethod,
   isBusinessDateOnOrAfterCutoff,
@@ -20,6 +21,8 @@ const followup = read('../supabase/applied-manually/20261101220000_available_fun
 const followupVerification = read('../supabase/verification/20261101220000_verify_available_funds_pos_defaults_commission_liquidity.sql');
 const orderCollections = read('../supabase/applied-manually/20261110150000_finance_available_funds_order_collections.sql');
 const orderCollectionsVerification = read('../supabase/verification/20261110150000_verify_finance_available_funds_order_collections.sql');
+const posRefunds = read('../supabase/applied-manually/20261129120000_finance_available_funds_pos_refunds.sql');
+const posRefundsVerification = read('../supabase/verification/20261129120000_verify_finance_available_funds_pos_refunds.sql');
 const panel = read('../components/finance/AvailableFundsPanel.tsx');
 const expenseForm = read('../components/finance/ExpenseFormModal.tsx');
 const service = read('../services/availableFundsService.ts');
@@ -35,6 +38,64 @@ assert.equal(calculateKnownAvailableFunds({
 }), 5686);
 assert.equal(calculateKnownAvailableFunds({ openingBalance: 10010 }), 10010,
   'the opening balance is not sales or profit');
+assert.equal(calculatePosNetCollections({ grossCollections: 37389, refundsApplied: 765 }), 36624,
+  'the audited POS gross amount is reduced by the seven linked refunds');
+assert.equal(calculateKnownAvailableFunds({ openingBalance: 17081.14, posRefundsApplied: 765 }), 16316.14,
+  'the audited same-dataset available balance decreases exactly $765');
+
+const modelRefundEffects = ({ sales, refundLogs, cutoffBusinessDate }) => {
+  const firstRefundBySale = new Map();
+  for (const refund of [...refundLogs].sort((left, right) => left.effectiveDate.localeCompare(right.effectiveDate))) {
+    if (!firstRefundBySale.has(refund.saleId)) firstRefundBySale.set(refund.saleId, refund);
+  }
+  let grossCollections = 0;
+  let voidedCollections = 0;
+  let refundsApplied = 0;
+  for (const sale of sales) {
+    const saleAfterOpening = resolveMovementAfterOpening({
+      movementDate: sale.businessDate,
+      cutoffBusinessDate,
+    }) === true;
+    if (saleAfterOpening) grossCollections += sale.amount;
+    const refund = firstRefundBySale.get(sale.id);
+    if (!refund) {
+      if (saleAfterOpening) voidedCollections += sale.amount;
+      continue;
+    }
+    if (resolveMovementAfterOpening({
+      movementDate: refund.effectiveDate,
+      cutoffBusinessDate,
+    }) === true) refundsApplied += refund.amount;
+  }
+  const adjustedGross = grossCollections - voidedCollections;
+  return {
+    grossCollections: adjustedGross,
+    refundsApplied,
+    netCollections: calculatePosNetCollections({ grossCollections: adjustedGross, refundsApplied }),
+  };
+};
+
+assert.deepEqual(modelRefundEffects({
+  cutoffBusinessDate: '2026-11-01',
+  sales: [{ id: 'void-never-collected', businessDate: '2026-11-02', amount: 90 }],
+  refundLogs: [],
+}), { grossCollections: 0, refundsApplied: 0, netCollections: 0 },
+'a voided sale without a linked paid-refund record excludes only the original collection');
+assert.deepEqual(modelRefundEffects({
+  cutoffBusinessDate: '2026-11-01',
+  sales: [{ id: 'paid-refund', businessDate: '2026-11-02', amount: 100 }],
+  refundLogs: [
+    { saleId: 'paid-refund', effectiveDate: '2026-11-03', amount: 100 },
+    { saleId: 'paid-refund', effectiveDate: '2026-11-04', amount: 100 },
+  ],
+}), { grossCollections: 100, refundsApplied: 100, netCollections: 0 },
+'a linked refund is applied once by sale id even if the audit log is duplicated');
+assert.deepEqual(modelRefundEffects({
+  cutoffBusinessDate: '2026-11-01',
+  sales: [{ id: 'sale-before-cutoff', businessDate: '2026-10-31', amount: 125 }],
+  refundLogs: [{ saleId: 'sale-before-cutoff', effectiveDate: '2026-11-03', amount: 125 }],
+}), { grossCollections: 0, refundsApplied: 125, netCollections: -125 },
+'a post-cutoff refund is an outflow even when its original sale predates the opening balance');
 assert.equal(calculateKnownAvailableFunds({
   openingBalance: 8036.40,
   orderCollections: 268,
@@ -193,11 +254,13 @@ assert.match(expenseForm, /Mercado Pago · disponible\/pago inmediato/);
 assert.match(expenseForm, /liquidity_treatment: liquidityTreatment/);
 assert.match(expenseForm, /credit_card_id: liquidityTreatment === 'CREDIT'/);
 assert.match(panel, /Registrar pago de tarjeta/);
-for (const label of ['Saldo inicial', 'Cobros POS', 'Cobranza B2B', 'Cobros de pedidos', 'Gastos pagados', 'Pagos de tarjeta', 'Saldo disponible']) {
+for (const label of ['Saldo inicial', 'Cobros POS brutos', 'Devoluciones POS aplicadas', 'Cobros POS netos', 'Cobranza B2B', 'Cobros de pedidos', 'Gastos pagados', 'Pagos de tarjeta', 'Saldo disponible']) {
   assert.match(panel, new RegExp(label), `el desglose visible incluye ${label}`);
 }
 assert.match(panel, /Cómo se obtiene el saldo disponible/);
-assert.match(panel, /Saldo inicial \+ cobros POS \+ cobranza B2B \+ cobros de pedidos − gastos pagados − pagos de tarjeta/);
+assert.match(panel, /Saldo inicial \+ cobros POS brutos − devoluciones POS aplicadas \+ cobranza B2B \+ cobros de pedidos − gastos pagados − pagos de tarjeta/);
+assert.match(panel, /devoluciones POS ya se consideraron en el saldo/);
+assert.match(panel, /no crea retiros de efectivo/);
 assert.match(panel, /El saldo inicial sólo pertenece a este flujo/);
 assert.match(panel, /No se presenta como saldo exacto/, 'se conservan advertencias cuando falta información');
 assert.match(panel, /idempotencyKey: paymentToken/);
@@ -287,4 +350,31 @@ assert.match(orderCollectionsVerification, /transfer_total = 144/);
 assert.match(orderCollectionsVerification, /reported_case_balance_after_orders = 8304\.40/);
 assert.doesNotMatch(stripComments(orderCollectionsVerification), /\b(INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE|CREATE|GRANT|REVOKE)\b/i);
 
-console.log('OK: corte; POS posterior automático; decisión persistente; POS/MP; limitaciones; -$1,020');
+assert.match(posRefunds, /^BEGIN;/m);
+assert.match(posRefunds, /COMMIT;\s*$/);
+assert.match(posRefunds, /CREATE OR REPLACE FUNCTION public\.finance_month_available_funds_v2/);
+assert.match(posRefunds, /public\.refunds_log refund[\s\S]*refund\.sale_id = sale\.id/,
+  'refund effects are derived from records linked by sale id');
+assert.match(posRefunds, /DISTINCT ON \(refund\.sale_id\)/,
+  'duplicate refund log rows cannot apply the same sale more than once');
+assert.match(posRefunds, /'POS_REFUND', effect\.sale_id/,
+  'the refund event uses its own effective date across the opening cutoff');
+assert.match(posRefunds, /v_opening_amount \+ v_pos \+ v_b2b - v_expenses - v_card_payments/,
+  'the migration refuses to layer a refund over an unknown base formula');
+assert.match(posRefunds, /pos_net_collections_mxn/);
+assert.match(posRefunds, /pos_refunds_mxn/);
+assert.doesNotMatch(posRefunds, /\b765(?:\.00)?\b|\b410(?:\.00)?\b|\b355(?:\.00)?\b/,
+  'audited amounts are expectations, never production constants');
+assert.doesNotMatch(posRefunds, /INSERT\s+INTO\s+public\.(cash_withdrawals|expenses)/i,
+  'the correction creates no fictional withdrawal or expense');
+assert.match(posRefundsVerification, /7::INTEGER AS expected_refund_count/);
+assert.match(posRefundsVerification, /765::NUMERIC AS expected_refund_amount/);
+assert.match(posRefundsVerification, /410::NUMERIC AS expected_chipitlan_amount/);
+assert.match(posRefundsVerification, /355::NUMERIC AS expected_aurrera_amount/);
+assert.match(posRefundsVerification, /37389::NUMERIC AS expected_pos_gross/);
+assert.match(posRefundsVerification, /36624::NUMERIC AS expected_pos_net/);
+assert.match(posRefundsVerification, /17081\.14::NUMERIC AS expected_balance_before/);
+assert.match(posRefundsVerification, /16316\.14::NUMERIC AS expected_balance_after/);
+assert.doesNotMatch(stripComments(posRefundsVerification), /\b(INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE|CREATE|GRANT|REVOKE)\b/i);
+
+console.log('OK: corte; POS; devoluciones vinculadas una vez; pedidos; limitaciones; -$1,020');

@@ -13,6 +13,7 @@
     "test:finance-fixed-cost-obligations": "node scripts/test-finance-fixed-cost-obligations.mjs",
     "test:expense-classification": "node scripts/test-expense-classification.mjs",
     "test:finance-available-funds": "node scripts/test-finance-available-funds.mjs",
+    "test:finance-pos-refunds-postgres": "node scripts/test-finance-pos-refunds-postgres.mjs",
     "test:finance-supply-budget": "node scripts/test-finance-supply-budget.mjs",
     "test:finance-fuel-budget": "node scripts/test-finance-fuel-budget.mjs",
     "test:finance-stationery-budget": "node scripts/test-finance-stationery-budget.mjs",
@@ -45,6 +46,7 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.14",
     "@types/file-saver": "^2.0.7",
     "@types/leaflet": "^1.9.21",
     "@types/react": "^18.2.43",

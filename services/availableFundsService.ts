@@ -41,7 +41,9 @@ export interface AvailableFundsSnapshot {
     notes: string | null;
   };
   inflows: {
+    /** POS collections after excluding voided sales that were never collected. */
     pos_collections_mxn: number;
+    pos_net_collections_mxn: number;
     b2b_collections_mxn: number;
     order_collections_mxn: number;
     order_collections_by_method: {
@@ -52,11 +54,19 @@ export interface AvailableFundsSnapshot {
     };
   };
   outflows: {
+    pos_refunds_mxn: number;
     immediate_expenses_mxn: number;
     credit_card_payments_mxn: number;
   };
   informational: {
     credit_purchases_mxn: number;
+    pos_refunds_applied_count: number;
+    pos_refunds_by_branch: Array<{
+      branch_id: string | null;
+      branch_name: string;
+      count: number;
+      amount_mxn: number;
+    }>;
   };
   known_available_mxn: number | null;
   available_mxn: number | null;
