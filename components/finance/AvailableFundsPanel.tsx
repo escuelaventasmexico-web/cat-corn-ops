@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Landmark, Loader2, RefreshCw, Undo2, Wallet, X } from 'lucide-react';
 import {
   getAvailableFundsSnapshot,
+  getRegisteredOutflows,
   listFinanceCreditCards,
   listFinanceCreditCardPayments,
   registerCreditCardPayment,
@@ -15,6 +16,7 @@ import {
   type CreditCardPaymentSource,
   type FinanceCreditCard,
   type FinanceCreditCardPayment,
+  type RegisteredOutflows,
 } from '../../services/availableFundsService';
 import { summarizeOpeningDayPos } from '../../lib/availableFunds.js';
 import { getMexicoCityDateKey } from '../../lib/datetime';
@@ -37,6 +39,11 @@ interface Props { monthStartISO: string }
 
 export const AvailableFundsPanel = ({ monthStartISO }: Props) => {
   const [snapshot, setSnapshot] = useState<AvailableFundsSnapshot | null>(null);
+  const [registeredOutflows, setRegisteredOutflows] = useState<{
+    month: string;
+    data: RegisteredOutflows | null;
+  } | null>(null);
+  const outflowsRequest = useRef(0);
   const [cards, setCards] = useState<FinanceCreditCard[]>([]);
   const [cardPayments, setCardPayments] = useState<FinanceCreditCardPayment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -65,6 +72,12 @@ export const AvailableFundsPanel = ({ monthStartISO }: Props) => {
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
+    setRegisteredOutflows(null);
+    const request = ++outflowsRequest.current;
+    const showOutflows = (data: RegisteredOutflows | null) => {
+      if (request === outflowsRequest.current) setRegisteredOutflows({ month: monthStartISO, data });
+    };
+    void getRegisteredOutflows(monthStartISO).then(showOutflows, () => showOutflows(null));
     try {
       const [nextSnapshot, nextCards, nextPayments] = await Promise.all([
         getAvailableFundsSnapshot(monthStartISO),
@@ -82,7 +95,10 @@ export const AvailableFundsPanel = ({ monthStartISO }: Props) => {
     }
   }, [monthStartISO]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { outflowsRequest.current += 1; };
+  }, [load]);
   useEffect(() => { setPosDetailsOpen(false); }, [monthStartISO]);
 
   useEffect(() => {
@@ -215,7 +231,26 @@ export const AvailableFundsPanel = ({ monthStartISO }: Props) => {
     } finally { setSaving(false); }
   };
 
+  const monthOutflows = registeredOutflows?.month === monthStartISO ? registeredOutflows : null;
+
   return (
+    <>
+    <section aria-labelledby="registered-outflows-heading" className="bg-cc-surface border border-white/10 p-6 rounded-xl">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="registered-outflows-heading" className="text-lg font-bold text-cc-cream">Salidas registradas del mes</h3>
+        {monthOutflows?.data && <strong className="text-2xl text-cc-cream">{money(monthOutflows.data.total_mxn)}</strong>}
+      </div>
+      {!monthOutflows ? (
+        <p role="status" className="mt-2 text-sm text-cc-text-muted">Cargando salidas registradas…</p>
+      ) : !monthOutflows.data ? (
+        <p role="alert" className="mt-2 text-sm text-red-300">No se pudieron cargar las salidas registradas.</p>
+      ) : (
+        <dl className="mt-3 space-y-2 text-sm">
+          <div className="flex justify-between gap-3"><dt>Gastos pagados</dt><dd>{money(monthOutflows.data.paid_expenses_mxn)}</dd></div>
+          <div className="flex justify-between gap-3"><dt>Pagos de tarjeta</dt><dd>{money(monthOutflows.data.card_payments_mxn)}</dd></div>
+        </dl>
+      )}
+    </section>
     <section className="bg-gradient-to-br from-cyan-500/10 to-blue-600/5 border border-cyan-500/30 p-6 rounded-xl space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -461,6 +496,7 @@ export const AvailableFundsPanel = ({ monthStartISO }: Props) => {
         </form>
       </Modal>}
     </section>
+    </>
   );
 };
 

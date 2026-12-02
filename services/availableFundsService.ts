@@ -117,6 +117,20 @@ export const getAvailableFundsSnapshot = async (monthStart: string): Promise<Ava
   return data as AvailableFundsSnapshot;
 };
 
+export interface RegisteredOutflows {
+  paid_expenses_mxn: number;
+  card_payments_mxn: number;
+  total_mxn: number;
+}
+
+export const getRegisteredOutflows = async (monthStart: string): Promise<RegisteredOutflows> => {
+  const { data, error } = await requireClient().rpc('finance_month_registered_outflows', {
+    p_month_start: monthStart,
+  });
+  if (error) throw error;
+  return data as RegisteredOutflows;
+};
+
 export const listFinanceCreditCards = async (): Promise<FinanceCreditCard[]> => {
   const { data, error } = await requireClient()
     .from('finance_credit_cards')
