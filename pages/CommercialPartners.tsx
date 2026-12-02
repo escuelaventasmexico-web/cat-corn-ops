@@ -40,7 +40,6 @@ import { PieceSalesModule } from '../components/commercialPartners/pieceSales/Pi
 import { PieceSalesErrorBoundary } from '../components/commercialPartners/pieceSales/PieceSalesErrorBoundary';
 import { SellerCommercialPartnersView } from '../components/commercialPartners/mobile/SellerCommercialPartnersView';
 import { SharedPartnerOrdersAdmin } from '../components/commercialPartners/SharedPartnerOrdersAdmin';
-import { ANGELICA_USER_ID } from '../lib/posCashierAttribution';
 
 /* ── Filter types ─────────────────────────────────────────────── */
 type FilterKey = 'todos' | 'prospecto' | 'comodato' | 'mayoreo' | 'activos' | 'inactivos';
@@ -92,7 +91,29 @@ const openProspect = (prospectId: string) => {
 };
 
 export const CommercialPartners = () => {
+  const { profile, user, isAdmin, logout } = useAuth();
+  // Match the sidebar's Tailwind lg breakpoint.
+  const [isDesktop, setIsDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const updateLayout = () => setIsDesktop(desktop.matches);
+    desktop.addEventListener('change', updateLayout);
+    updateLayout();
+    return () => desktop.removeEventListener('change', updateLayout);
+  }, []);
+
+  if (!isAdmin && !isDesktop) {
+    return <SellerCommercialPartnersView userProfile={profile} user={user} onLogout={logout} />;
+  }
+
+  return <CommercialPartnersDesktop key={profile?.id} />;
+};
+
+const CommercialPartnersDesktop = () => {
   const { profile, user } = useAuth();
+  const isAdmin = profile?.role === 'admin';
+  const canCreatePartner = isAdmin || profile?.role === 'socios_comerciales';
   const [partners, setPartners] = useState<CommercialPartner[]>([]);
   const [prospects, setProspects] = useState<CommercialProspectDirectoryRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -120,23 +141,25 @@ export const CommercialPartners = () => {
 
   /* ── Load ──────────────────────────────────────────────────── */
   const loadPartners = useCallback(async () => {
-    if (!supabase) return;
+    if (!supabase || !user?.id) return;
     setLoading(true);
     setPartnerError(null);
     setProspectError(null);
     try {
+      let prospectQuery = supabase
+        .from('v_commercial_prospect_details')
+        .select('id, business_name, contact_name, phone, address, location_reference, business_type, status, originator_name, assigned_to, assigned_to_name, next_follow_up_at, proposed_visit_at, created_at, commercial_partner_id')
+        .is('commercial_partner_id', null)
+        .neq('status', 'convertido')
+        .neq('status', 'archivado');
+      if (!isAdmin) prospectQuery = prospectQuery.eq('assigned_to', user.id);
+
       const [partnerResult, prospectResult] = await Promise.all([
         supabase
           .from('commercial_partners')
           .select('*')
           .order('business_name', { ascending: true }),
-        supabase
-          .from('v_commercial_prospect_details')
-          .select('id, business_name, contact_name, phone, address, location_reference, business_type, status, originator_name, assigned_to, assigned_to_name, next_follow_up_at, proposed_visit_at, created_at, commercial_partner_id')
-          .is('commercial_partner_id', null)
-          .neq('status', 'convertido')
-          .neq('status', 'archivado')
-          .order('business_name', { ascending: true }),
+        prospectQuery.order('business_name', { ascending: true }),
       ]);
 
       if (partnerResult.error) {
@@ -177,7 +200,7 @@ export const CommercialPartners = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAdmin, user?.id]);
 
   useEffect(() => {
     loadPartners();
@@ -285,21 +308,7 @@ export const CommercialPartners = () => {
   };
 
   /* ── Render ─────────────────────────────────────────────────– */
-  // Check if user is a commercial seller - render mobile view
-  const isCommercialSeller = profile?.role === 'socios_comerciales'
-    || (profile?.role === 'vendedora' && profile.id === ANGELICA_USER_ID);
-  if (isCommercialSeller) {
-    return (
-      <SellerCommercialPartnersView
-        userProfile={profile}
-        user={user}
-        onLogout={() => {
-          // Handle logout - should be implemented via auth context
-          window.location.href = '/';
-        }}
-      />
-    );
-  }
+  const visibleTab = !isAdmin && (pageTab === 'pedidos' || pageTab === 'reportes') ? 'socios' : pageTab;
 
   return (
     <div className="space-y-6">
@@ -323,7 +332,7 @@ export const CommercialPartners = () => {
           >
             <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
           </button>
-          {pageTab === 'socios' && (
+          {visibleTab === 'socios' && canCreatePartner && (
             <button
               onClick={() => setShowNewForm(true)}
               className="flex items-center gap-2 px-4 py-2 rounded-lg bg-cc-primary text-cc-bg font-semibold text-sm hover:bg-cc-primary-dark transition-colors shadow-[0_0_15px_rgba(244,197,66,0.2)]"
@@ -347,7 +356,7 @@ export const CommercialPartners = () => {
         >
           Socios
         </button>
-        <button
+        {isAdmin && <button
           onClick={() => setPageTab('pedidos')}
           className={`px-4 py-3 font-semibold text-sm transition-colors border-b-2 flex items-center gap-2 ${
             pageTab === 'pedidos'
@@ -357,8 +366,8 @@ export const CommercialPartners = () => {
         >
           <ClipboardList size={16} />
           Pedidos
-        </button>
-        <button
+        </button>}
+        {isAdmin && <button
           onClick={() => setPageTab('reportes')}
           className={`px-4 py-3 font-semibold text-sm transition-colors border-b-2 flex items-center gap-2 ${
             pageTab === 'reportes'
@@ -368,7 +377,7 @@ export const CommercialPartners = () => {
         >
           <BarChart3 size={16} />
           Reportes B2B
-        </button>
+        </button>}
         <button
           onClick={() => setPageTab('comisiones')}
           className={`px-4 py-3 font-semibold text-sm transition-colors border-b-2 flex items-center gap-2 ${
@@ -394,7 +403,7 @@ export const CommercialPartners = () => {
       </div>
 
       {/* ─── Page Content ───────────────────────────────────── */}
-      {pageTab === 'socios' ? (
+      {visibleTab === 'socios' ? (
         <>
           {/* ─── Search + Filters ───────────────────────────────── */}
 
@@ -706,9 +715,9 @@ export const CommercialPartners = () => {
         </div>
       )}
         </>
-      ) : pageTab === 'pedidos' ? (
+      ) : visibleTab === 'pedidos' ? (
         <SharedPartnerOrdersAdmin />
-      ) : pageTab === 'reportes' ? (
+      ) : visibleTab === 'reportes' ? (
         /* ─── Reports Tab ────────────────────────────────────── */
         <B2BReports onPartnerSelect={(partnerId: string) => {
           const partner = partners.find(p => p.id === partnerId);
@@ -716,18 +725,18 @@ export const CommercialPartners = () => {
             setSelectedPartner(partner);
           }
         }} />
-      ) : pageTab === 'venta_pieza' ? (
+      ) : visibleTab === 'venta_pieza' ? (
         /* ─── Piece Sales Tab ────────────────────────────────── */
         <PieceSalesErrorBoundary>
           <PieceSalesModule 
             refreshTrigger={Math.random()} 
-            isAdmin={profile?.role !== 'socios_comerciales'}
+            isAdmin={isAdmin}
             userId={user?.id || ''}
           />
         </PieceSalesErrorBoundary>
       ) : (
         /* ─── Commissions Tab ────────────────────────────────── */
-        profile?.role === 'socios_comerciales' ? (
+        !isAdmin ? (
           <SellerCommissionDashboard sellerId={user?.id || ''} />
         ) : (
           <AdminCommissionDashboard
@@ -747,7 +756,7 @@ export const CommercialPartners = () => {
       )}
 
       {/* ─── New form modal ──────────────────────────────────── */}
-      {showNewForm && (
+      {showNewForm && canCreatePartner && (
         <CommercialPartnerForm
           partner={null}
           onClose={() => setShowNewForm(false)}
