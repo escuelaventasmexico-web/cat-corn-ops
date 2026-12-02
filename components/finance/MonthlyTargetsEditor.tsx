@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../supabase';
 import { Target, X, Save, AlertCircle } from 'lucide-react';
+import { getMexicoCityDateKey } from '../../lib/datetime';
+import { roundTargetMoney, SALES_TARGET_BRANCHES } from '../../lib/financeBranchTargets';
+import { saveBranchSalesTargets } from '../../services/financeBranchTargetsService';
 
 interface MonthlyTarget {
   id: string;
   month_start: string;
   sales_target_mxn: number;
+  chipitlan_target_mxn: number | null;
+  aurrera_target_mxn: number | null;
   notes: string | null;
 }
 
@@ -13,29 +18,27 @@ interface MonthlyTargetsEditorProps {
   onClose: () => void;
 }
 
+const emptyAmounts = { chipitlan_target_mxn: '', aurrera_target_mxn: '' };
+const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
+
 export const MonthlyTargetsEditor = ({ onClose }: MonthlyTargetsEditorProps) => {
   const [targets, setTargets] = useState<MonthlyTarget[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>('');
   const [saving, setSaving] = useState(false);
 
-  const now = new Date();
-  const currentMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-
-  const [formData, setFormData] = useState({
-    month_start: currentMonth,
-    sales_target_mxn: 0,
-    notes: ''
-  });
-
-  useEffect(() => {
-    loadTargets();
-  }, []);
+  const [month, setMonth] = useState(() => getMexicoCityDateKey().slice(0, 7));
+  const [amounts, setAmounts] = useState(emptyAmounts);
+  const [notes, setNotes] = useState('');
+  const [selected, setSelected] = useState<{ month: string; target: MonthlyTarget | null } | null>(null);
+  const [saved, setSaved] = useState('');
+  const monthReady = Boolean(month && selected?.month === month);
+  const legacyTarget = monthReady && selected?.target?.chipitlan_target_mxn == null ? selected?.target : null;
+  const total = roundTargetMoney(Number(amounts.chipitlan_target_mxn) + Number(amounts.aurrera_target_mxn));
+  const hasBothAmounts = amounts.chipitlan_target_mxn !== '' && amounts.aurrera_target_mxn !== '';
 
   const loadTargets = async () => {
     setLoading(true);
-    setError('');
-
     try {
       if (!supabase) throw new Error('Supabase no configurado');
 
@@ -48,16 +51,6 @@ export const MonthlyTargetsEditor = ({ onClose }: MonthlyTargetsEditorProps) => 
       if (dbError) throw dbError;
 
       setTargets(data || []);
-
-      // Check if current month exists
-      const currentExists = data?.find(t => t.month_start === currentMonth);
-      if (currentExists) {
-        setFormData({
-          month_start: currentExists.month_start,
-          sales_target_mxn: currentExists.sales_target_mxn,
-          notes: currentExists.notes || ''
-        });
-      }
     } catch (err: any) {
       console.error('Error loading targets:', err);
       setError(err.message || 'Error al cargar metas');
@@ -66,41 +59,53 @@ export const MonthlyTargetsEditor = ({ onClose }: MonthlyTargetsEditorProps) => 
     }
   };
 
+  useEffect(() => { void loadTargets(); }, []);
+
+  useEffect(() => {
+    const client = supabase;
+    if (!month || !client) return;
+    let active = true;
+    setError('');
+    const loadMonth = async () => {
+      const { data, error } = await client.from('monthly_targets')
+        .select('id,month_start,sales_target_mxn,notes,chipitlan_target_mxn,aurrera_target_mxn')
+        .eq('month_start', `${month}-01`).maybeSingle();
+      if (!active) return;
+      if (error) {
+        setError(`No se pudo cargar la meta del mes. ${error.message}`);
+        return;
+      }
+      setAmounts({
+        chipitlan_target_mxn: data?.chipitlan_target_mxn == null ? '' : String(data.chipitlan_target_mxn),
+        aurrera_target_mxn: data?.aurrera_target_mxn == null ? '' : String(data.aurrera_target_mxn),
+      });
+      setNotes(data?.notes ?? '');
+      setSelected({ month, target: data });
+    };
+    void loadMonth();
+    return () => { active = false; };
+  }, [month]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!monthReady || !hasBothAmounts || saving) return;
     setSaving(true);
+    setError('');
+    setSaved('');
 
     try {
-      if (!supabase) throw new Error('Supabase no configurado');
-
-      const payload = {
-        month_start: formData.month_start,
-        sales_target_mxn: formData.sales_target_mxn,
-        notes: formData.notes || null,
-      };
-
-      // Check if already exists
-      const existing = targets.find(t => t.month_start === formData.month_start);
-
-      if (existing) {
-        const { error } = await supabase
-          .from('monthly_targets')
-          .update(payload)
-          .eq('id', existing.id);
-
-        if (error) throw error;
-      } else {
-        const { error } = await supabase
-          .from('monthly_targets')
-          .insert([payload]);
-
-        if (error) throw error;
+      const chipitlan = Number(amounts.chipitlan_target_mxn);
+      const aurrera = Number(amounts.aurrera_target_mxn);
+      if ([chipitlan, aurrera].some(amount => !Number.isFinite(amount) || amount < 0 || roundTargetMoney(amount) !== amount)
+        || total > 99_999_999.99) {
+        throw new Error('Captura montos válidos en MXN con hasta dos decimales.');
       }
-
+      const target = await saveBranchSalesTargets(`${month}-01`, chipitlan, aurrera, notes || null);
+      setSelected({ month, target });
+      setSaved(`Meta guardada para ${month}.`);
       await loadTargets();
-      alert('Meta guardada exitosamente');
     } catch (err: any) {
-      alert(err.message || 'Error al guardar meta');
+      setError(err.message || 'Error al guardar meta');
     } finally {
       setSaving(false);
     }
@@ -142,35 +147,38 @@ export const MonthlyTargetsEditor = ({ onClose }: MonthlyTargetsEditorProps) => 
               </label>
               <input
                 type="month"
-                value={formData.month_start.substring(0, 7)}
-                onChange={(e) => setFormData({ ...formData, month_start: e.target.value + '-01' })}
+                value={month}
+                onChange={(e) => { setSelected(null); setMonth(e.target.value); setSaved(''); }}
+                disabled={saving}
                 className="w-full bg-black/20 border border-white/10 rounded-lg px-4 py-2 text-cc-text-main focus:ring-2 focus:ring-cc-primary outline-none"
                 required
               />
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-cc-text-muted mb-2">
-                Meta de Ventas (MXN) *
+            {legacyTarget && <p className="text-sm text-cc-text-muted">Meta global guardada: {money.format(legacyTarget.sales_target_mxn)}. Captura los dos montos para dividir este mes por sucursal.</p>}
+            {SALES_TARGET_BRANCHES.map(branch => (
+              <label key={branch.code} className="block text-sm font-medium text-cc-text-muted">
+                {branch.label} (MXN)
+                <input type="number" step="0.01" min="0" max="99999999.99"
+                  value={monthReady ? amounts[branch.field] : ''}
+                  onChange={(e) => setAmounts({ ...amounts, [branch.field]: e.target.value })}
+                  className="mt-2 w-full bg-black/20 border border-white/10 rounded-lg px-4 py-2 text-cc-text-main focus:ring-2 focus:ring-cc-primary outline-none"
+                  disabled={!monthReady || saving} required />
+                {monthReady && hasBothAmounts && total > 0 && (
+                  <span className="mt-1 block text-xs">{(Number(amounts[branch.field]) / total * 100).toFixed(2)}% de la meta total</span>
+                )}
               </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={formData.sales_target_mxn}
-                onChange={(e) => setFormData({ ...formData, sales_target_mxn: parseFloat(e.target.value) || 0 })}
-                className="w-full bg-black/20 border border-white/10 rounded-lg px-4 py-2 text-cc-text-main focus:ring-2 focus:ring-cc-primary outline-none"
-                required
-              />
-            </div>
+            ))}
+            <p className="text-cc-cream font-semibold">Meta total: {monthReady && hasBothAmounts ? money.format(total) : '—'}</p>
 
             <div>
               <label className="block text-sm font-medium text-cc-text-muted mb-2">
                 Notas
               </label>
               <textarea
-                value={formData.notes}
-                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                value={monthReady ? notes : ''}
+                onChange={(e) => setNotes(e.target.value)}
+                disabled={!monthReady || saving}
                 className="w-full bg-black/20 border border-white/10 rounded-lg px-4 py-2 text-cc-text-main focus:ring-2 focus:ring-cc-primary outline-none"
                 rows={3}
                 placeholder="Objetivos, estrategias, etc."
@@ -179,12 +187,13 @@ export const MonthlyTargetsEditor = ({ onClose }: MonthlyTargetsEditorProps) => 
 
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || !monthReady || !hasBothAmounts}
               className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-cc-primary text-cc-bg rounded-lg hover:bg-cc-primary/90 transition-colors font-medium disabled:opacity-50"
             >
               <Save size={20} />
               {saving ? 'Guardando...' : 'Guardar Meta'}
             </button>
+            {saved && <p role="status" className="text-sm text-green-300">{saved}</p>}
           </form>
         </div>
 
@@ -201,7 +210,7 @@ export const MonthlyTargetsEditor = ({ onClose }: MonthlyTargetsEditorProps) => 
                 <div key={target.id} className="p-4 bg-black/20 rounded-lg border border-white/5">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-sm text-cc-text-muted">
-                      {new Date(target.month_start).toLocaleDateString('es-MX', { year: 'numeric', month: 'long' })}
+                      {new Date(target.month_start).toLocaleDateString('es-MX', { year: 'numeric', month: 'long', timeZone: 'UTC' })}
                     </span>
                     <span className="text-lg font-bold text-cc-primary">
                       ${target.sales_target_mxn.toLocaleString('es-MX')}

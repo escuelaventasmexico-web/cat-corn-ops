@@ -30,6 +30,9 @@ import { SupplyBudgetPanel } from '../components/finance/SupplyBudgetPanel.tsx';
 import { FuelBudgetPanel } from '../components/finance/FuelBudgetPanel.tsx';
 import { StationeryBudgetPanel } from '../components/finance/StationeryBudgetPanel.tsx';
 import { CleaningBudgetPanel } from '../components/finance/CleaningBudgetPanel.tsx';
+import { BranchSalesTargetProgress } from '../components/finance/BranchSalesTargetProgress';
+import { getBranchTargetSnapshot } from '../services/financeBranchTargetsService';
+import { buildBranchTargetProgress, salesTargetProgress, type BranchTargetSnapshot } from '../lib/financeBranchTargets';
 
 interface FinanceCard {
   path: string;
@@ -144,6 +147,7 @@ const FinanceResumenTest = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
+  const [branchTargets, setBranchTargets] = useState<BranchTargetSnapshot | null>(null);
   const [error, setError] = useState<any>(null);
   const [showDailyBreakdown, setShowDailyBreakdown] = useState(false);
   
@@ -163,46 +167,30 @@ const FinanceResumenTest = () => {
   };
 
   useEffect(() => {
+    let active = true;
     const fetchData = async () => {
       try {
         setLoading(true);
         setError(null);
         
-        setData(await getFinanceMonthPresentation(monthStartISO));
+        const [summary, targets] = await Promise.all([
+          getFinanceMonthPresentation(monthStartISO),
+          getBranchTargetSnapshot(monthStartISO).catch(() => null),
+        ]);
+        if (!active) return;
+        setData(summary);
+        setBranchTargets(targets);
       } catch (err) {
-        setError(err);
+        if (active) setError(err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchData();
+    return () => { active = false; };
   }, [monthStartISO]);
 
-  // Calculate progress percentage
-  const calculateProgress = (): number => {
-    if (!data || !data.sales_target_mxn || data.sales_target_mxn <= 0) return 0;
-    const progress = (data.sales_mtd_mxn / data.sales_target_mxn) * 100;
-    
-    // Validate result
-    if (isNaN(progress) || !isFinite(progress)) return 0;
-    
-    return Math.min(Math.max(progress, 0), 100); // clamp between 0-100
-  };
-
-  const progressPercent = calculateProgress();
-
-  // DEV ONLY: Debug progress bar
-  if (import.meta.env.DEV && data) {
-    console.log('🎯 Progress Bar Debug:', {
-      sales_mtd_mxn: data.sales_mtd_mxn,
-      sales_target_mxn: data.sales_target_mxn,
-      progressPercent,
-      progressPercentType: typeof progressPercent,
-      isNaN: isNaN(progressPercent),
-      isFinite: isFinite(progressPercent)
-    });
-  }
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -266,48 +254,17 @@ const FinanceResumenTest = () => {
 
       {/* Data State - Real UI */}
       {!loading && !error && data && (() => {
-        // Calculate progress percentage INLINE
         const mtd = data.sales_mtd_mxn || 0;
-        const target = data.sales_target_mxn || 0;
-        const progressPercent = Math.max(0, Math.min(100, target > 0 ? (mtd / target) * 100 : 0));
+        const globalTarget = Number(data.sales_target_mxn) || 0;
+        const progress = branchTargets
+          ? buildBranchTargetProgress(branchTargets)?.consolidated ?? salesTargetProgress(mtd, globalTarget)
+          : null;
+        const target = progress?.target ?? globalTarget;
 
         return (
           <>
-            {/* Meta Progress Bar - REBUILT */}
-            <div className="bg-cc-surface p-6 rounded-xl border border-cc-primary/20">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-lg font-bold text-cc-cream">Progreso de Meta Mensual</h3>
-                {target > 0 ? (
-                  <span className="text-2xl font-bold text-cc-primary">{progressPercent.toFixed(1)}%</span>
-                ) : (
-                  <span className="text-sm text-yellow-400">Sin meta definida</span>
-                )}
-              </div>
-              
-              {target > 0 ? (
-                <>
-                  {/* Progress Bar Track + Fill */}
-                  <div className="w-full h-4 rounded-full bg-white/10 overflow-hidden mt-2">
-                    <div
-                      className="h-full rounded-full transition-all duration-700 ease-out"
-                      style={{
-                        width: `${progressPercent}%`,
-                        background: "linear-gradient(90deg, #facc15, #f59e0b, #d97706)",
-                        boxShadow: "0 0 12px rgba(250, 204, 21, 0.6)"
-                      }}
-                    />
-                  </div>
-                  
-                  {/* Stats Text */}
-                  <div className="flex justify-between text-sm text-cc-text-muted">
-                    <span>{formatMXN(mtd)} / {formatMXN(target)}</span>
-                    <span>Faltan: {formatMXN(Math.max(0, target - mtd))}</span>
-                  </div>
-                </>
-              ) : (
-                <p className="text-sm text-cc-text-muted">Define una meta mensual para ver el progreso</p>
-              )}
-            </div>
+            <BranchSalesTargetProgress snapshot={branchTargets} generated={mtd}
+              b2b={Number(data.b2b_generated_mxn) || 0} legacyTarget={globalTarget} />
 
           <AvailableFundsPanel monthStartISO={monthStartISO} />
 
@@ -460,9 +417,9 @@ const FinanceResumenTest = () => {
               <p className="text-3xl font-bold text-cc-cream">
                 {target > 0 ? formatMXN(target) : 'Sin definir'}
               </p>
-              {target > 0 && (
+              {progress?.percentage != null && (
                 <p className="text-xs text-cc-text-muted mt-1">
-                  Alcanzado: <span className="text-cc-primary font-semibold">{progressPercent.toFixed(1)}%</span>
+                  Alcanzado: <span className="text-cc-primary font-semibold">{progress.percentage.toFixed(1)}%</span>
                 </p>
               )}
             </div>
