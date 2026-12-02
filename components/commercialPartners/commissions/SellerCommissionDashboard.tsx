@@ -19,6 +19,7 @@ import {
   parseNumericValue,
 } from './commissionUtils';
 import { CommissionSummaryCards } from './CommissionSummaryCards';
+import { CommissionExcelButton } from './CommissionExcelButton';
 import { ActivitySummary } from './ActivitySummary';
 import { CommissionMovementsTable } from './CommissionMovementsTable';
 import { CommissionSettlementHistory } from './payments/CommissionSettlementHistory';
@@ -238,7 +239,7 @@ export const SellerCommissionDashboard = ({ sellerId }: SellerCommissionDashboar
       </div>
 
       {/* Month Selector */}
-      <div className="flex items-center justify-center gap-4">
+      <div className="flex flex-wrap items-center justify-center gap-4">
         <button
           onClick={handlePreviousMonth}
           disabled={!canSelectMonth(
@@ -262,6 +263,13 @@ export const SellerCommissionDashboard = ({ sellerId }: SellerCommissionDashboar
         >
           <ChevronRight className="w-5 h-5 text-cc-primary" />
         </button>
+        <CommissionExcelButton
+          key={`${sellerId}:${selectedMonthStart}`}
+          selectedSellerId={sellerId}
+          monthStart={selectedMonthStart}
+          panelTotal={summary?.seller_id === sellerId && summary.month_start === selectedMonthStart
+            ? parseNumericValue(summary.generated_total) : summary ? null : 0}
+        />
       </div>
 
       {/* Main Cards */}

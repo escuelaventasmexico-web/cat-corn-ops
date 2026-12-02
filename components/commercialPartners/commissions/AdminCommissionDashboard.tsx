@@ -14,6 +14,7 @@ import {
   getMonthStartDateString,
 } from './commissionUtils';
 import { CommissionSummaryCards } from './CommissionSummaryCards';
+import { CommissionExcelButton } from './CommissionExcelButton';
 import { ActivitySummary } from './ActivitySummary';
 import { PayCommissionsButton } from './payments/PayCommissionsButton';
 import { CommissionSettlementHistory } from './payments/CommissionSettlementHistory';
@@ -327,7 +328,7 @@ export const AdminCommissionDashboard: React.FC<Props> = ({ onPartnerPaymentChan
       {pendingPaymentsPanel}
 
       {/* Month and Seller Selector */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-4">
         <div className="bg-cc-surface rounded-xl border border-white/5 p-4 flex items-center justify-between">
           <div>
             <label className="text-xs font-semibold text-cc-text-muted mb-2 block">Mes</label>
@@ -362,6 +363,15 @@ export const AdminCommissionDashboard: React.FC<Props> = ({ onPartnerPaymentChan
               </option>
             ))}
           </select>
+        </div>
+        <div className="self-center">
+          <CommissionExcelButton
+            key={`${selectedSellerId}:${statementMonthStart}`}
+            selectedSellerId={selectedSellerId}
+            monthStart={statementMonthStart}
+            panelTotal={summary?.seller_id === selectedSellerId && summary?.month_start === statementMonthStart
+              ? Number(summary.generated_total) : null}
+          />
         </div>
       </div>
 
