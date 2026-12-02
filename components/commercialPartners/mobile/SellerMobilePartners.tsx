@@ -7,6 +7,7 @@ interface SellerMobilePartnersProps {
   loading: boolean;
   onSelectRecord: (record: CommercialDirectoryRecord) => void;
   onNewPartner: () => void;
+  canCreatePartner?: boolean;
   error?: string | null;
 }
 
@@ -20,6 +21,7 @@ export const SellerMobilePartners = ({
   loading,
   onSelectRecord,
   onNewPartner,
+  canCreatePartner = true,
   error,
 }: SellerMobilePartnersProps) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -54,13 +56,15 @@ export const SellerMobilePartners = ({
       <div className="px-4 pt-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-bold text-cc-text-main">Directorio comercial</h2>
-          <button
-            onClick={onNewPartner}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cc-primary text-cc-bg font-semibold text-xs hover:bg-cc-primary-dark transition-colors"
-          >
-            <Plus size={14} />
-            Nuevo
-          </button>
+          {canCreatePartner && (
+            <button
+              onClick={onNewPartner}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cc-primary text-cc-bg font-semibold text-xs hover:bg-cc-primary-dark transition-colors"
+            >
+              <Plus size={14} />
+              Nuevo
+            </button>
+          )}
         </div>
 
         {/* Search */}
@@ -111,7 +115,7 @@ export const SellerMobilePartners = ({
               ? 'No se encontraron socios con ese criterio'
               : 'Aún no hay socios registrados'}
           </p>
-          {!searchQuery && (
+          {!searchQuery && canCreatePartner && (
             <button
               onClick={onNewPartner}
               className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-cc-primary text-cc-bg font-semibold text-xs hover:bg-cc-primary-dark transition-colors mt-2"

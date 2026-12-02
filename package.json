@@ -14,6 +14,7 @@
     "test:expense-classification": "node scripts/test-expense-classification.mjs",
     "test:finance-available-funds": "node scripts/test-finance-available-funds.mjs",
     "test:finance-pos-refunds-postgres": "node scripts/test-finance-pos-refunds-postgres.mjs",
+    "test:shared-partner-orders-postgres": "node scripts/test-shared-partner-orders-postgres.mjs",
     "test:finance-supply-budget": "node scripts/test-finance-supply-budget.mjs",
     "test:finance-fuel-budget": "node scripts/test-finance-fuel-budget.mjs",
     "test:finance-stationery-budget": "node scripts/test-finance-stationery-budget.mjs",

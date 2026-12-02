@@ -57,6 +57,11 @@ export interface PartnerMovement {
   next_visit_reason?: string | null;
   notes?: string | null;
   created_by?: string | null;
+  scheduled_by?: string | null;
+  scheduled_at?: string | null;
+  scheduled_for?: string | null;
+  contact_id?: string | null;
+  origin_order_movement_id?: string | null;
   adjustment_folio?: string | null;
   adjustment_reason?: string | null;
   created_at: string;

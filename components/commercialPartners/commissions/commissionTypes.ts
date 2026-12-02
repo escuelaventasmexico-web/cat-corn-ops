@@ -10,7 +10,8 @@ export type SourceType =
   | 'prospect_conversion_bonus'
   | 'prospect_origin_sale'
   | 'adjustment'
-  | 'pos_sale';
+  | 'pos_sale'
+  | 'shared_order_estimate';
 
 export interface SellerCommissionMonthlySummary {
   seller_id: string;

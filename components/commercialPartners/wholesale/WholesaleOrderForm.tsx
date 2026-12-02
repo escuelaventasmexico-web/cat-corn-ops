@@ -148,7 +148,7 @@ const WholesaleOrderForm: React.FC<Props> = ({ partnerId, onClose, onSaved }) =>
       <div className="relative w-full max-w-2xl rounded-2xl bg-[#D6A23A] shadow-2xl" onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="flex justify-between items-center px-6 pt-5 pb-3 border-b border-[#c49330]">
-            <h2 className="text-xl font-bold text-[#111111]">Registrar Venta Mayoreo</h2>
+            <h2 className="text-xl font-bold text-[#111111]">Levantar pedido de Mayoreo</h2>
           <button onClick={onClose} className="p-1 rounded-lg hover:bg-[#c49330]/50 text-[#374151]">
             ✕
           </button>
@@ -160,7 +160,7 @@ const WholesaleOrderForm: React.FC<Props> = ({ partnerId, onClose, onSaved }) =>
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-3">
               <div>
-                <label className={LABEL_CLS}>Fecha de Venta *</label>
+                <label className={LABEL_CLS}>Fecha programada del pedido *</label>
                 <input 
                   type="date" 
                   value={orderDate} 
@@ -278,7 +278,7 @@ const WholesaleOrderForm: React.FC<Props> = ({ partnerId, onClose, onSaved }) =>
             disabled={!canSave}
             className={BUTTON_PRIMARY_CLS}
           >
-              {saving ? 'Guardando...' : 'Guardar y generar etiquetas'}
+              {saving ? 'Guardando...' : 'Confirmar pedido y generar etiquetas'}
           </button>
         </div>
       </div>

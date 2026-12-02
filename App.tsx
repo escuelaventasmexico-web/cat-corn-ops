@@ -131,7 +131,7 @@ function AppRoutes() {
         } />
         <Route path="/socios-comerciales" element={
           <ProtectedRoute requiredModules={['socios_comerciales']}>
-            <SensitiveModuleGuard allowCommercialPartnersRoleBypass>
+            <SensitiveModuleGuard allowCommercialPartnersRoleBypass allowSellerRoleBypass>
               <CommercialPartners />
             </SensitiveModuleGuard>
           </ProtectedRoute>

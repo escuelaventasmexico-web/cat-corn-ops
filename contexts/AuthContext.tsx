@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { Session } from '@supabase/supabase-js';
 import { supabase } from '../supabase';
+import { ANGELICA_USER_ID } from '../lib/posCashierAttribution';
 
 export type UserRole = 'admin' | 'socios_comerciales' | 'vendedora';
 
@@ -321,6 +322,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const canAccessModule = (moduleName: string): boolean => {
     if (!profile || !profile.role) return false;
+    if (
+      moduleName === 'socios_comerciales'
+      && profile.role === 'vendedora'
+      && profile.id === ANGELICA_USER_ID
+    ) return true;
     const allowedModules = moduleAccessMap[profile.role];
     return Array.isArray(allowedModules) && allowedModules.includes(moduleName);
   };

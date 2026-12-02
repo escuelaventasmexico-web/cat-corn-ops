@@ -28,8 +28,10 @@ import CommercialPartnerComodato from './comodato/CommercialPartnerComodato';
 import CommercialPartnerWholesale from './wholesale/CommercialPartnerWholesale';
 import AdminWholesaleAuthorizationPanel from './wholesale/AdminWholesaleAuthorizationPanel';
 import { CommercialB2BSummary } from './CommercialB2BSummary';
+import { PartnerContactHistory } from './PartnerContactHistory';
+import { useAuth } from '../../contexts/AuthContext';
 
-type DetailTab = 'resumen' | 'ubicacion' | 'fotos' | 'comodato' | 'mayoreo';
+type DetailTab = 'resumen' | 'atencion' | 'ubicacion' | 'fotos' | 'comodato' | 'mayoreo';
 
 interface CommercialPartnerDetailProps {
   partner: CommercialPartner;
@@ -74,6 +76,7 @@ export const CommercialPartnerDetail = ({
   onClose,
   onUpdated,
 }: CommercialPartnerDetailProps) => {
+  const { profile } = useAuth();
   const [partner, setPartner] = useState(initialPartner);
   const [activeTab, setActiveTab] = useState<DetailTab>('resumen');
   const [showEditForm, setShowEditForm] = useState(false);
@@ -111,9 +114,11 @@ export const CommercialPartnerDetail = ({
   const COMODATO_ALLOWED_STATUSES = ['activo', 'pausado', 'inactivo'];
   const comodatoAllowed = COMODATO_ALLOWED_STATUSES.includes(partner.status);
   const mayoreoAllowed = partner.partner_model === 'mayoreo' || partner.wholesale_status === 'active';
+  const canEditPartner = profile?.role === 'admin' || partner.assigned_to === profile?.id;
 
   const tabs: { id: DetailTab; label: string }[] = [
     { id: 'resumen',   label: 'Resumen' },
+    { id: 'atencion',  label: 'Atención' },
     { id: 'ubicacion', label: 'Ubicación' },
     { id: 'fotos',      label: 'Fotografías' },
     ...(comodatoAllowed ? [{ id: 'comodato' as DetailTab, label: 'Comodato' }] : []),
@@ -171,13 +176,15 @@ export const CommercialPartnerDetail = ({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={() => setShowEditForm(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2d1a00] hover:bg-[#1a0f00] border border-[#2d1a00] text-[#F6E7C1] text-xs font-medium transition-colors"
-              >
-                <Pencil size={13} />
-                Editar
-              </button>
+              {canEditPartner && (
+                <button
+                  onClick={() => setShowEditForm(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2d1a00] hover:bg-[#1a0f00] border border-[#2d1a00] text-[#F6E7C1] text-xs font-medium transition-colors"
+                >
+                  <Pencil size={13} />
+                  Editar
+                </button>
+              )}
               <button
                 onClick={onClose}
                 className="p-1.5 rounded-lg text-[#1f2937] hover:bg-black/10 hover:text-black transition-colors"
@@ -188,7 +195,7 @@ export const CommercialPartnerDetail = ({
           </div>
 
           {/* ── Tabs ───────────────────────────────────────────── */}
-          <div className="flex border-b border-black/20 px-4">
+          <div className="flex overflow-x-auto border-b border-black/20 px-4">
             {tabs.map(tab => (
               <button
                 key={tab.id}
@@ -327,6 +334,10 @@ export const CommercialPartnerDetail = ({
                   </div>
                 )}
               </div>
+            )}
+
+            {activeTab === 'atencion' && (
+              <PartnerContactHistory partnerId={partner.id} />
             )}
 
             {/* UBICACIÓN */}

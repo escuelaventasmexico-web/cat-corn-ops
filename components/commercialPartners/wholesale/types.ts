@@ -44,6 +44,11 @@ export interface WholesaleOrder {
   minimum_order_pieces: number;
   order_status: OrderStatus;
   notes?: string | null;
+  created_by?: string | null;
+  scheduled_by?: string | null;
+  scheduled_at?: string | null;
+  scheduled_for?: string | null;
+  contact_id?: string | null;
   created_at?: string;
 }
 

@@ -24,10 +24,23 @@ const SOURCE_TYPE_LABELS: Record<string, string> = {
   prospect_origin_sale: 'Comisión por socio originado',
   pos_sale: 'Venta en Punto de Venta',
   adjustment: 'Ajuste',
+  shared_order_estimate: 'Pedido compartido confirmado',
 };
 
 const getSourceTypeLabel = (sourceType: string): string => {
   return SOURCE_TYPE_LABELS[sourceType] || sourceType;
+};
+
+const getModalityLabel = (movement: CommissionMovement): string => {
+  if (movement.source_type === 'comodato_sale') return 'Comodato';
+  if (movement.source_type === 'wholesale_sale') return 'Mayoreo';
+  if (movement.source_type === 'shared_order_estimate') {
+    if (movement.source_folio?.startsWith('COMODATO-')) return 'Comodato';
+    if (movement.source_folio?.startsWith('MAYOREO-')) return 'Mayoreo';
+    if (typeof movement.metadata === 'object' && movement.metadata?.operation_type === 'comodato') return 'Comodato';
+    if (typeof movement.metadata === 'object' && movement.metadata?.operation_type === 'mayoreo') return 'Mayoreo';
+  }
+  return getSourceTypeLabel(movement.source_type);
 };
 
 const getWaitingReason = (sourceType: string, releaseCondition: string): string => {
@@ -44,6 +57,8 @@ const getWaitingReason = (sourceType: string, releaseCondition: string): string 
       return 'Se libera cuando el primer corte válido de Comodato quede completamente pagado.';
     case 'prospect_origin_sale':
       return 'Se libera con el pago completo de la operación comercial del socio originado.';
+    case 'shared_order_estimate':
+      return 'Pendiente de pago del socio. El importe se conciliará con la comisión definitiva del pedido.';
     default:
       if (releaseCondition === 'full_payment') {
         return 'Se libera cuando la operación quede completamente pagada.';
@@ -56,6 +71,7 @@ export const PendingCommissionsModal = ({
   isOpen,
   onClose,
   sellerId,
+  sellerName,
   monthStart,
   monthEndExclusive,
   pendingTotal,
@@ -116,7 +132,7 @@ export const PendingCommissionsModal = ({
         {/* Header */}
         <div className="flex items-start justify-between px-6 py-5 border-b border-white/10">
           <div>
-            <h2 className="text-2xl font-bold text-cc-cream">Comisiones pendientes de liberación</h2>
+            <h2 className="text-2xl font-bold text-cc-cream">Comisiones por liberar → {sellerName}</h2>
             <p className="text-sm text-cc-text-muted mt-1">
               Detalle de las comisiones que todavía no cumplen las condiciones para quedar disponibles para pago.
             </p>
@@ -199,6 +215,17 @@ export const PendingCommissionsModal = ({
                     </p>
                   </div>
 
+                  {movement.source_type === 'shared_order_estimate' && (
+                    <div className="mb-3 flex flex-wrap gap-2">
+                      <span className="rounded-full border border-white/15 bg-white/5 px-2 py-1 text-xs text-cc-cream">
+                        Modalidad: {getModalityLabel(movement)}
+                      </span>
+                      <span className="rounded-full border border-yellow-500/30 bg-yellow-500/10 px-2 py-1 text-xs font-semibold text-yellow-200">
+                        Pendiente de pago del socio
+                      </span>
+                    </div>
+                  )}
+
                   {/* Partner Info */}
                   {movement.business_name ? (
                     <div className="mb-3">
@@ -236,7 +263,9 @@ export const PendingCommissionsModal = ({
                       </p>
                     </div>
                     <div>
-                      <p className="text-xs font-semibold text-cc-text-muted">Total</p>
+                      <p className="text-xs font-semibold text-cc-text-muted">
+                        {movement.source_type === 'shared_order_estimate' ? 'Importe estimado' : 'Total'}
+                      </p>
                       <p className="text-sm font-bold text-cc-primary">
                         {formatCurrency(parseNumericValue(movement.commission_amount))}
                       </p>

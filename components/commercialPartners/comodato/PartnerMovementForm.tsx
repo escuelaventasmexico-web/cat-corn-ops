@@ -56,6 +56,12 @@ type HistoricalSpoilageRow = HistoricalUnlabelledStockItem & { _key: number };
 
 type CatalogProduct = Record<string, unknown> & { id: string };
 
+type ScheduledComodatoOrder = {
+  id: string;
+  scheduled_for: string | null;
+  created_by: string | null;
+};
+
 const normalizeProductIdentity = (value: unknown) => String(value ?? '')
   .normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '')
@@ -158,6 +164,8 @@ const PartnerMovementForm: React.FC<Props> = ({
   const [generalNotes, setGeneralNotes] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [originOrderId, setOriginOrderId] = useState('');
+  const [scheduledOrders, setScheduledOrders] = useState<ScheduledComodatoOrder[]>([]);
 
   const [manualRows, setManualRows] = useState<ManualRow[]>([emptyManualRow(0)]);
   const [counter, setCounter] = useState(1);
@@ -192,6 +200,23 @@ const PartnerMovementForm: React.FC<Props> = ({
     });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!supabase || !isSettlement) return;
+    let active = true;
+    supabase
+      .from('commercial_partner_movements')
+      .select('id, scheduled_for, created_by')
+      .eq('partner_id', partnerId)
+      .eq('movement_type', 'delivery')
+      .not('scheduled_at', 'is', null)
+      .order('scheduled_for', { ascending: false })
+      .then(({ data, error: orderError }) => {
+        if (!active || orderError) return;
+        setScheduledOrders((data ?? []) as ScheduledComodatoOrder[]);
+      });
+    return () => { active = false; };
+  }, [isSettlement, partnerId]);
 
   useEffect(() => {
     if (!supabase || isDelivery || (isSpoilage && !spoilageException)) return;
@@ -584,6 +609,7 @@ const PartnerMovementForm: React.FC<Props> = ({
         next_visit_reason: nextVisitReason || null,
         notes: generalNotes || null,
         status: 'completed',
+        origin_order_movement_id: isSettlement && originOrderId ? originOrderId : null,
       })
       .select('id')
       .single();
@@ -702,7 +728,7 @@ const PartnerMovementForm: React.FC<Props> = ({
           )}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className={LABEL_CLS}>Fecha del movimiento *</label>
+              <label className={LABEL_CLS}>{isDelivery ? 'Fecha programada del pedido *' : 'Fecha del movimiento *'}</label>
               <input
                 type="date"
                 value={date}
@@ -720,6 +746,27 @@ const PartnerMovementForm: React.FC<Props> = ({
               />
             </div>
           </div>
+
+          {isSettlement && scheduledOrders.length > 0 && (
+            <div>
+              <label className={LABEL_CLS}>Pedido que origina esta liquidación</label>
+              <select
+                value={originOrderId}
+                onChange={event => setOriginOrderId(event.target.value)}
+                className={SELECT_CLS}
+              >
+                <option value="">Sin pedido vinculado</option>
+                {scheduledOrders.map(order => (
+                  <option key={order.id} value={order.id}>
+                    COMODATO-{order.id.slice(0, 8)} · {order.scheduled_for ?? 'sin fecha'}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-[#6b5c40]">
+                Vincúlalo para conservar la autoría y el reparto por pedido.
+              </p>
+            </div>
+          )}
 
           {nextVisitDate && (
             <div>

@@ -17,6 +17,7 @@ import {
   BarChart3,
   CalendarClock,
   MapPin,
+  ClipboardList,
 } from 'lucide-react';
 import {
   CommercialDirectoryRecord,
@@ -38,12 +39,14 @@ import { AdminCommissionDashboard } from '../components/commercialPartners/commi
 import { PieceSalesModule } from '../components/commercialPartners/pieceSales/PieceSalesModule';
 import { PieceSalesErrorBoundary } from '../components/commercialPartners/pieceSales/PieceSalesErrorBoundary';
 import { SellerCommercialPartnersView } from '../components/commercialPartners/mobile/SellerCommercialPartnersView';
+import { SharedPartnerOrdersAdmin } from '../components/commercialPartners/SharedPartnerOrdersAdmin';
+import { ANGELICA_USER_ID } from '../lib/posCashierAttribution';
 
 /* ── Filter types ─────────────────────────────────────────────── */
 type FilterKey = 'todos' | 'prospecto' | 'comodato' | 'mayoreo' | 'activos' | 'inactivos';
 type SortField = 'business_name' | 'created_at';
 type SortDir = 'asc' | 'desc';
-type PageTab = 'socios' | 'reportes' | 'comisiones' | 'venta_pieza';
+type PageTab = 'socios' | 'pedidos' | 'reportes' | 'comisiones' | 'venta_pieza';
 
 const FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'todos',      label: 'Todos' },
@@ -283,7 +286,8 @@ export const CommercialPartners = () => {
 
   /* ── Render ─────────────────────────────────────────────────– */
   // Check if user is a commercial seller - render mobile view
-  const isCommercialSeller = profile?.role === 'socios_comerciales';
+  const isCommercialSeller = profile?.role === 'socios_comerciales'
+    || (profile?.role === 'vendedora' && profile.id === ANGELICA_USER_ID);
   if (isCommercialSeller) {
     return (
       <SellerCommercialPartnersView
@@ -342,6 +346,17 @@ export const CommercialPartners = () => {
           }`}
         >
           Socios
+        </button>
+        <button
+          onClick={() => setPageTab('pedidos')}
+          className={`px-4 py-3 font-semibold text-sm transition-colors border-b-2 flex items-center gap-2 ${
+            pageTab === 'pedidos'
+              ? 'border-cc-primary text-cc-primary'
+              : 'border-transparent text-cc-text-muted hover:text-cc-text-main'
+          }`}
+        >
+          <ClipboardList size={16} />
+          Pedidos
         </button>
         <button
           onClick={() => setPageTab('reportes')}
@@ -691,6 +706,8 @@ export const CommercialPartners = () => {
         </div>
       )}
         </>
+      ) : pageTab === 'pedidos' ? (
+        <SharedPartnerOrdersAdmin />
       ) : pageTab === 'reportes' ? (
         /* ─── Reports Tab ────────────────────────────────────── */
         <B2BReports onPartnerSelect={(partnerId: string) => {

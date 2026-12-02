@@ -230,6 +230,7 @@ export const SellerCommercialPartnersView = ({
             records={directoryRecords}
             loading={loading}
             error={error}
+            canCreatePartner={userProfile?.role === 'socios_comerciales'}
             onSelectRecord={record => {
               if (record.recordKind === 'commercial_prospect') {
                 window.location.href = `/prospectos-comerciales?prospectId=${encodeURIComponent(record.prospectId)}`;
@@ -291,7 +292,7 @@ export const SellerCommercialPartnersView = ({
       )}
 
       {/* New Partner Modal */}
-      {showNewForm && (
+      {showNewForm && userProfile?.role === 'socios_comerciales' && (
         <CommercialPartnerForm
           partner={null}
           onClose={() => setShowNewForm(false)}
