@@ -20,6 +20,7 @@ import {
 } from '../../lib/expenseClassification.js';
 import type { ExpenseLiquidityTreatment, ExpensePaymentInstrument } from '../../lib/availableFunds.js';
 import { getFuelVehicleLabel, type FuelVehicleCode } from '../../lib/fuelBudget.js';
+import { getPeriodRegisteredOutflows, type CreditCardPaymentSource, type PeriodRegisteredOutflows } from '../../services/availableFundsService';
 
 interface Expense {
   id: string;
@@ -61,6 +62,15 @@ const formatDateOnly = (dateString: string): string => {
   return `${day}/${month}/${year}`;
 };
 
+const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
+const cardPaymentSources: Record<CreditCardPaymentSource, string> = {
+  CASH: 'Efectivo',
+  TRANSFER: 'Transferencia',
+  DEBIT_CARD: 'Débito',
+  MERCADO_PAGO: 'Mercado Pago',
+  OTHER: 'Otro',
+};
+
 export const ExpensesManager = ({ onClose }: ExpensesManagerProps) => {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [loading, setLoading] = useState(true);
@@ -68,6 +78,8 @@ export const ExpensesManager = ({ onClose }: ExpensesManagerProps) => {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [dateError, setDateError] = useState<string>('');
+  const [outflowsRevision, setOutflowsRevision] = useState(0);
+  const [outflowsResult, setOutflowsResult] = useState<{ key: string; data: PeriodRegisteredOutflows | null } | null>(null);
   const [conceptFilter, setConceptFilter] = useState<ExpenseConceptFilter>('ALL');
   const [destinationFilter, setDestinationFilter] = useState<ExpenseDestinationScope | 'ALL' | 'PENDING'>('ALL');
 
@@ -79,18 +91,30 @@ export const ExpensesManager = ({ onClose }: ExpensesManagerProps) => {
   const [toDate, setToDate] = useState<string>(
     toISO(new Date(now.getFullYear(), now.getMonth() + 1, 0))
   );
+  const invalidRange = Boolean(fromDate && toDate && fromDate > toDate);
+  const outflowsKey = `${fromDate}/${toDate}/${outflowsRevision}`;
+  const periodResult = !invalidRange && outflowsResult?.key === outflowsKey ? outflowsResult : null;
+  const periodOutflows = periodResult?.data;
+
+  useEffect(() => {
+    if (invalidRange) return;
+    let current = true;
+    const show = (data: PeriodRegisteredOutflows | null) => {
+      if (current) setOutflowsResult({ key: outflowsKey, data });
+    };
+    void getPeriodRegisteredOutflows(fromDate, toDate).then(show, () => show(null));
+    return () => { current = false; };
+  }, [fromDate, toDate, invalidRange, outflowsKey]);
 
   const loadExpenses = useCallback(async (from: string, to: string) => {
     setLoading(true);
     setError('');
     try {
       if (!supabase) throw new Error('Supabase no configurado');
-      const { data, error: dbError } = await supabase
-        .from('expenses')
-        .select('*')
-        .gte('expense_date', from)
-        .lte('expense_date', to)
-        .order('expense_date', { ascending: false });
+      let query = supabase.from('expenses').select('*');
+      if (from) query = query.gte('expense_date', from);
+      if (to) query = query.lte('expense_date', to);
+      const { data, error: dbError } = await query.order('expense_date', { ascending: false });
       if (dbError) throw dbError;
       const expenseRows = (data || []) as Expense[];
       if (expenseRows.length === 0) {
@@ -133,12 +157,12 @@ export const ExpensesManager = ({ onClose }: ExpensesManagerProps) => {
   // Validate and update fromDate
   const handleFromChange = (val: string) => {
     setFromDate(val);
-    setDateError(val > toDate ? 'La fecha inicial no puede ser mayor que la fecha final' : '');
+    setDateError(val && toDate && val > toDate ? 'La fecha inicial no puede ser mayor que la fecha final' : '');
   };
   // Validate and update toDate
   const handleToChange = (val: string) => {
     setToDate(val);
-    setDateError(fromDate > val ? 'La fecha inicial no puede ser mayor que la fecha final' : '');
+    setDateError(fromDate && val && fromDate > val ? 'La fecha inicial no puede ser mayor que la fecha final' : '');
   };
 
   // Quick filters
@@ -167,6 +191,7 @@ export const ExpensesManager = ({ onClose }: ExpensesManagerProps) => {
       if (!supabase) throw new Error('Supabase no configurado');
       const { error: dbError } = await supabase.from('expenses').delete().eq('id', id);
       if (dbError) throw dbError;
+      setOutflowsRevision(revision => revision + 1);
       await loadExpenses(fromDate, toDate);
     } catch (err: any) {
       alert(err.message || 'Error al eliminar gasto');
@@ -181,6 +206,7 @@ export const ExpensesManager = ({ onClose }: ExpensesManagerProps) => {
   const handleFormClose = () => {
     setIsFormOpen(false);
     setEditingExpense(null);
+    setOutflowsRevision(revision => revision + 1);
     loadExpenses(fromDate, toDate);
   };
 
@@ -224,7 +250,7 @@ export const ExpensesManager = ({ onClose }: ExpensesManagerProps) => {
           <CreditCard size={32} className="text-cc-primary" />
           <div>
             <h2 className="text-3xl font-bold text-cc-cream">Gastos por Periodo</h2>
-            <p className="text-cc-text-muted">Total: ${totalExpenses.toLocaleString('es-MX', { minimumFractionDigits: 2 })}</p>
+            <p className="text-cc-text-muted">Gastos registrados: {money.format(totalExpenses)}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -329,6 +355,24 @@ export const ExpensesManager = ({ onClose }: ExpensesManagerProps) => {
           </div>
         </div>
       </div>
+
+      <section aria-labelledby="period-outflows-heading" className="bg-cc-surface border border-white/10 rounded-xl p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 id="period-outflows-heading" className="text-lg font-bold text-cc-cream">Total de salidas del periodo</h3>
+          {periodOutflows && <strong className="text-xl text-cc-cream">{money.format(periodOutflows.total_mxn)}</strong>}
+        </div>
+        <p className="mt-1 text-xs text-cc-text-muted">El resumen y el detalle de tarjeta usan el rango de fechas. Concepto y destino filtran la tabla de gastos.</p>
+        {periodOutflows ? (
+          <dl className="mt-3 space-y-2 text-sm">
+            <div className="flex justify-between gap-3"><dt>Gastos pagados</dt><dd>{money.format(periodOutflows.paid_expenses_mxn)}</dd></div>
+            <div className="flex justify-between gap-3"><dt>Pagos de tarjeta</dt><dd>{money.format(periodOutflows.card_payments_mxn)}</dd></div>
+          </dl>
+        ) : invalidRange ? null : periodResult ? (
+          <p role="alert" className="mt-3 text-sm text-red-300">No se pudieron cargar las salidas del periodo.</p>
+        ) : (
+          <p role="status" className="mt-3 text-sm text-cc-text-muted">Cargando salidas del periodo…</p>
+        )}
+      </section>
 
       {error && (
         <div className="bg-red-500/10 border border-red-500/30 p-4 rounded-lg flex items-start gap-3">
@@ -459,6 +503,38 @@ export const ExpensesManager = ({ onClose }: ExpensesManagerProps) => {
             </table>
           </div>
         </div>
+      )}
+
+      {periodOutflows && (
+        <section aria-labelledby="period-card-payments-heading" className="bg-cc-surface border border-white/10 rounded-xl p-4">
+          <h3 id="period-card-payments-heading" className="text-lg font-bold text-cc-cream">Detalle de pagos de tarjeta</h3>
+          {periodOutflows.card_payments.length === 0 ? (
+            <p className="mt-3 text-sm text-cc-text-muted">No hay pagos de tarjeta vigentes en este rango.</p>
+          ) : (
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="text-cc-text-muted">
+                  <tr>
+                    <th scope="col" className="p-2">Fecha</th>
+                    <th scope="col" className="p-2">Tarjeta</th>
+                    <th scope="col" className="p-2 text-right">Importe</th>
+                    <th scope="col" className="p-2">Medio de pago</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {periodOutflows.card_payments.map(payment => (
+                    <tr key={payment.id} className="border-t border-white/10">
+                      <td className="p-2">{formatDateOnly(payment.payment_date)}</td>
+                      <td className="p-2">{payment.card_name || 'Tarjeta sin nombre'}</td>
+                      <td className="p-2 text-right">{money.format(payment.amount_mxn)}</td>
+                      <td className="p-2">{cardPaymentSources[payment.source_instrument]}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       )}
 
       {isFormOpen && (

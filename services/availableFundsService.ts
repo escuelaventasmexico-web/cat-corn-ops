@@ -123,6 +123,25 @@ export interface RegisteredOutflows {
   total_mxn: number;
 }
 
+export interface PeriodRegisteredOutflows extends RegisteredOutflows {
+  card_payments: Array<{
+    id: string;
+    payment_date: string;
+    card_name: string | null;
+    amount_mxn: number;
+    source_instrument: CreditCardPaymentSource;
+  }>;
+}
+
+export const getPeriodRegisteredOutflows = async (from: string, to: string): Promise<PeriodRegisteredOutflows> => {
+  const { data, error } = await requireClient().rpc('finance_period_registered_outflows', {
+    p_from: from || null,
+    p_to: to || null,
+  });
+  if (error) throw error;
+  return data as PeriodRegisteredOutflows;
+};
+
 export const getRegisteredOutflows = async (monthStart: string): Promise<RegisteredOutflows> => {
   const { data, error } = await requireClient().rpc('finance_month_registered_outflows', {
     p_month_start: monthStart,
